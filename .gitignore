@@ -1,0 +1,10 @@
+.env
+tokens/
+output/
+logs/
+__pycache__/
+*.pyc
+config/channels.json
+config/ui_settings.json
+client_secrets.json
+.env

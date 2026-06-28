@@ -1,0 +1,354 @@
+"""
+Modül 3: Video Üretici
+Pexels'tan stok video indir + moviepy ile ses ve altyazı ekle → Shorts formatı
+"""
+
+import os
+import re
+import math
+import requests
+import numpy as np
+from pathlib import Path
+from config.settings import PEXELS_API_KEY, VIDEO, PATHS
+
+
+# ── STOK VİDEO ───────────────────────────────────────────
+
+def fetch_pexels_video(keyword: str, output_filename: str) -> str | None:
+    """
+    Pexels API'den anahtar kelimeye göre portre video indirir.
+    Döner: indirilen dosyanın yolu (veya None)
+    """
+    headers = {"Authorization": PEXELS_API_KEY}
+    params  = {
+        "query":       keyword,
+        "orientation": "portrait",   # 9:16 = Shorts
+        "size":        "medium",
+        "per_page":    5,
+    }
+
+    try:
+        resp = requests.get(
+            "https://api.pexels.com/videos/search",
+            headers=headers,
+            params=params,
+            timeout=15
+        )
+        resp.raise_for_status()
+        data   = resp.json()
+        videos = data.get("videos", [])
+
+        if not videos:
+            print(f"[Pexels] '{keyword}' için video bulunamadı")
+            return None
+
+        # En iyi kaliteli video dosyasını seç (HD, portrait tercih)
+        chosen_url = None
+        for video in videos:
+            for file in video.get("video_files", []):
+                if file.get("quality") == "hd" and file.get("height", 0) > file.get("width", 0):
+                    chosen_url = file["link"]
+                    break
+            if chosen_url:
+                break
+
+        # HD portrait yoksa ilk videoyu al
+        if not chosen_url:
+            files = videos[0].get("video_files", [])
+            if files:
+                chosen_url = files[0]["link"]
+
+        if not chosen_url:
+            return None
+
+        # İndir
+        out_dir  = Path(PATHS["video"]) / "raw"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        out_path = str(out_dir / output_filename)
+
+        video_data = requests.get(chosen_url, timeout=60)
+        with open(out_path, "wb") as f:
+            f.write(video_data.content)
+
+        print(f"[Pexels] Video indirildi: {output_filename}")
+        return out_path
+
+    except Exception as e:
+        print(f"[Pexels] Hata: {e}")
+        return None
+
+
+# ── ALTYAZI (SRT) ────────────────────────────────────────
+
+def script_to_srt(script_text: str, audio_duration: float, output_path: str) -> str:
+    """
+    Script metnini ve ses süresini kullanarak SRT altyazı dosyası üretir.
+    Her satır ~3-4 kelime, okunabilir hızda.
+    """
+    # Noktalama işaretlerinde böl
+    sentences = [s.strip() for s in re.split(r'(?<=[.!?])\s+', script_text) if s.strip()]
+
+    # Cümleleri kısa parçalara (chunk) böl
+    chunks = []
+    for sentence in sentences:
+        words = sentence.split()
+        for i in range(0, len(words), 4):
+            chunk = " ".join(words[i:i+4])
+            if chunk:
+                chunks.append(chunk)
+
+    if not chunks:
+        return ""
+
+    # Her chunk'a eşit süre ver
+    chunk_duration = audio_duration / len(chunks)
+    srt_lines = []
+
+    for i, chunk in enumerate(chunks):
+        start_sec = i * chunk_duration
+        end_sec   = (i + 1) * chunk_duration
+
+        def fmt(s):
+            h  = int(s // 3600)
+            m  = int((s % 3600) // 60)
+            sc = s % 60
+            return f"{h:02d}:{m:02d}:{sc:06.3f}".replace(".", ",")
+
+        srt_lines.append(f"{i+1}")
+        srt_lines.append(f"{fmt(start_sec)} --> {fmt(end_sec)}")
+        srt_lines.append(chunk)
+        srt_lines.append("")
+
+    srt_content = "\n".join(srt_lines)
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(srt_content)
+
+    return output_path
+
+
+# ── ANA VİDEO RENDER ─────────────────────────────────────
+
+def render_shorts_video(
+    background_video: str,
+    audio_path: str,
+    srt_path: str,
+    output_filename: str,
+    duration: float
+) -> str:
+    """
+    moviepy ile:
+    1. Arka plan videoyu ses süresi kadar döngüye alır (loop)
+    2. 9:16 (1080x1920) formatına crop eder
+    3. Altyazıları metin olarak yazar (Pillow)
+    4. Sesi ekler ve çıktı verir
+
+    Returns: çıktı video yolu
+    """
+    import imageio_ffmpeg
+    from moviepy import VideoFileClip, AudioFileClip, concatenate_videoclips, CompositeVideoClip
+    os.environ["IMAGEIO_FFMPEG_EXE"] = imageio_ffmpeg.get_ffmpeg_exe()
+
+    out_dir  = Path(PATHS["video"]) / "final"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = str(out_dir / output_filename)
+
+    W, H = VIDEO["width"], VIDEO["height"]  # 1080x1920
+    fps  = VIDEO["fps"]
+
+    # ── 1. ARKA PLAN: döngüye al ──────────────────────────
+    bg = VideoFileClip(background_video)
+    bg_dur = bg.duration
+
+    if bg_dur < duration:
+        loops = math.ceil(duration / bg_dur)
+        bg = concatenate_videoclips([bg] * loops)
+
+    bg = bg.subclipped(0, duration)
+
+    # ── 2. CROP → 9:16 ────────────────────────────────────
+    orig_w, orig_h = bg.size
+    target_ratio   = W / H  # 0.5625
+
+    if orig_w / orig_h > target_ratio:
+        # Video çok geniş → yüksekliği sabitle, genişliği kırp
+        new_w = int(orig_h * target_ratio)
+        x1    = (orig_w - new_w) // 2
+        bg    = bg.cropped(x1=x1, y1=0, x2=x1 + new_w, y2=orig_h)
+    else:
+        # Video çok uzun → genişliği sabitle, yüksekliği kırp
+        new_h = int(orig_w / target_ratio)
+        y1    = (orig_h - new_h) // 2
+        bg    = bg.cropped(x1=0, y1=y1, x2=orig_w, y2=y1 + new_h)
+
+    bg = bg.resized((W, H))
+    bg = bg.with_fps(fps)
+
+    # ── 3. ALTYAZI kareler ────────────────────────────────
+    subtitle_clips = _build_subtitle_clips(srt_path, W, H, duration)
+
+    # ── 4. KOMPOZİT ───────────────────────────────────────
+    layers = [bg] + subtitle_clips
+    final  = CompositeVideoClip(layers, size=(W, H))
+
+    # ── 5. SES ────────────────────────────────────────────
+    audio  = AudioFileClip(audio_path).subclipped(0, duration)
+    final  = final.with_audio(audio)
+
+    # ── 6. YAZAR ──────────────────────────────────────────
+    final.write_videofile(
+        out_path,
+        fps=fps,
+        codec="libx264",
+        audio_codec="aac",
+        preset="fast",
+        ffmpeg_params=["-crf", "23", "-movflags", "+faststart"],
+        logger=None,
+    )
+
+    bg.close()
+    audio.close()
+    final.close()
+
+    size_mb = os.path.getsize(out_path) / (1024 * 1024)
+    print(f"[Video] Render tamamlandı: {output_filename} ({size_mb:.1f} MB)")
+    return out_path
+
+
+def _build_subtitle_clips(srt_path: str, W: int, H: int, max_duration: float):
+    """SRT dosyasını okuyup Pillow ile altyazı ImageClip'leri üretir."""
+    from moviepy.video.VideoClip import ImageClip
+    from PIL import Image, ImageDraw, ImageFont
+
+    if not srt_path or not Path(srt_path).exists():
+        return []
+
+    entries = _parse_srt(srt_path)
+    clips   = []
+
+    try:
+        font = ImageFont.truetype("arial.ttf", 60)
+    except Exception:
+        try:
+            font = ImageFont.truetype("C:/Windows/Fonts/arial.ttf", 60)
+        except Exception:
+            font = ImageFont.load_default()
+
+    for start, end, text in entries:
+        if start >= max_duration:
+            break
+        end = min(end, max_duration)
+
+        # Şeffaf RGBA canvas
+        img  = Image.new("RGBA", (W, 300), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+
+        # Gölge + metin
+        bbox = draw.textbbox((0, 0), text, font=font)
+        tw   = bbox[2] - bbox[0]
+        x    = (W - tw) // 2
+        y    = 30
+        draw.text((x + 3, y + 3), text, font=font, fill=(0, 0, 0, 200))   # gölge
+        draw.text((x, y),         text, font=font, fill=(255, 255, 255, 255))  # metin
+
+        arr  = np.array(img)
+        clip = (
+            ImageClip(arr, duration=end - start)
+            .with_start(start)
+            .with_position(("center", int(H * 0.72)))
+        )
+        clips.append(clip)
+
+    return clips
+
+
+def _parse_srt(srt_path: str):
+    """SRT dosyasını [(start_s, end_s, text), ...] listesine çevirir."""
+    content = Path(srt_path).read_text(encoding="utf-8", errors="replace")
+    blocks  = content.strip().split("\n\n")
+    entries = []
+
+    for block in blocks:
+        lines = block.strip().splitlines()
+        if len(lines) < 3:
+            continue
+        try:
+            times = lines[1].split(" --> ")
+            start = _srt_time(times[0].strip())
+            end   = _srt_time(times[1].strip())
+            text  = " ".join(lines[2:])
+            entries.append((start, end, text))
+        except Exception:
+            continue
+
+    return entries
+
+
+def _srt_time(t: str) -> float:
+    t = t.replace(",", ".")
+    h, m, s = t.split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+
+# ── THUMBNAIL ─────────────────────────────────────────────
+
+def create_thumbnail(title: str, background_path: str | None, output_filename: str) -> str:
+    """
+    Pillow ile thumbnail üretir:
+    - Arka plan: video'dan frame veya düz renk
+    - Başlık metni: büyük, kontrast, merkez
+    """
+    from PIL import Image, ImageDraw, ImageFont
+    import textwrap
+
+    out_dir  = Path(PATHS["thumbnail"])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = str(out_dir / output_filename)
+
+    # Arka plan
+    if background_path and os.path.exists(background_path):
+        img = Image.open(background_path).convert("RGB")
+        img = img.resize((1280, 720), Image.LANCZOS)
+        # Hafif karartma
+        overlay = Image.new("RGBA", img.size, (0, 0, 0, 120))
+        img     = Image.alpha_composite(img.convert("RGBA"), overlay).convert("RGB")
+    else:
+        # Gradyan benzeri düz arka plan
+        img = Image.new("RGB", (1280, 720), (15, 15, 40))
+
+    draw = ImageDraw.Draw(img)
+
+    # Metin
+    try:
+        font_big  = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 80)
+        font_small = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 40)
+    except Exception:
+        font_big  = ImageFont.load_default()
+        font_small = font_big
+
+    # Başlığı sar
+    wrapped = textwrap.fill(title, width=20)
+    lines   = wrapped.upper().split("\n")
+
+    total_h = len(lines) * 90
+    y_start = (720 - total_h) // 2
+
+    for i, line in enumerate(lines):
+        bbox = draw.textbbox((0, 0), line, font=font_big)
+        w    = bbox[2] - bbox[0]
+        x    = (1280 - w) // 2
+        y    = y_start + i * 90
+
+        # Gölge
+        draw.text((x+3, y+3), line, font=font_big, fill=(0, 0, 0))
+        # Ana metin
+        draw.text((x, y), line, font=font_big, fill=(255, 230, 0))
+
+    img.save(out_path, "JPEG", quality=95)
+    print(f"[Thumbnail] Üretildi: {output_filename}")
+    return out_path
+
+
+if __name__ == "__main__":
+    # Hızlı test
+    result = fetch_pexels_video("money finance", "test_bg.mp4")
+    print(f"İndirilen video: {result}")
