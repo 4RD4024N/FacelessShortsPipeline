@@ -143,16 +143,43 @@ if page == "📊 Dashboard":
 
     st.markdown("---")
 
+    # YouTube credential durumu
+    st.subheader("YouTube Bağlantı Durumu")
+    from dotenv import dotenv_values
+    env_vals   = dotenv_values(BASE_DIR / ".env")
+    client_ok  = bool(env_vals.get("YOUTUBE_CLIENT_ID", "").strip())
+    token_ok   = bool(env_vals.get("YOUTUBE_REFRESH_TOKEN", "").strip())
+
+    c_yt1, c_yt2 = st.columns(2)
+    with c_yt1:
+        if client_ok and token_ok:
+            st.success("✅ YouTube OAuth — Bağlı")
+        elif client_ok:
+            st.warning("⚠️ YouTube — Token eksik (`python youtube_auth.py`)")
+        else:
+            st.error("❌ YouTube — Client ID girilmemiş")
+
+    with c_yt2:
+        yt_cols = st.columns(len(channels) if channels else 1)
+        for i, (key, cfg) in enumerate(channels.items()):
+            ch_id = env_vals.get(f"YOUTUBE_CHANNEL_ID_{key.upper()}", "")
+            ch_ok = bool(ch_id) and not ch_id.startswith("UC_FILL")
+            with yt_cols[i]:
+                st.markdown(f"**{cfg['name']}**")
+                st.success("✅ ID var") if ch_ok else st.warning("⚠️ ID eksik")
+
+    st.markdown("---")
+
     # Kanal özeti
-    st.subheader("Kanal Özeti")
+    st.subheader("Kanallar")
     if channels:
         for key, cfg in channels.items():
-            with st.expander(f"**{cfg['name']}** — {cfg['niche']}"):
-                cols = st.columns(3)
-                cols[0].markdown(f"**Ses:** {cfg.get('tts_voice','—')}")
-                cols[1].markdown(f"**Hız:** {cfg.get('tts_speed','—')}")
-                cols[2].markdown(f"**Süre:** {cfg.get('target_duration','—')}s")
-                st.markdown(f"**Keywords:** {', '.join(cfg.get('keywords', []))}")
+            ch_id = env_vals.get(f"YOUTUBE_CHANNEL_ID_{key.upper()}", "")
+            ch_ok = bool(ch_id) and not ch_id.startswith("UC_FILL")
+            c1, c2, c3 = st.columns([3, 2, 1])
+            c1.markdown(f"**{cfg['name']}** — {cfg['niche']}")
+            c2.markdown(f"`{cfg.get('tts_voice','—')}` · {cfg.get('target_duration','—')}s")
+            c3.markdown("✅" if ch_ok else "⚠️ ID eksik")
     else:
         st.info("Henüz kanal tanımlanmamış. 'Kanallar' sayfasından ekle.")
 

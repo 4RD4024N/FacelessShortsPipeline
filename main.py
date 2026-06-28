@@ -23,12 +23,13 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from config.settings import CHANNELS, SCHEDULE, PATHS
 from modules.trend_researcher  import get_best_topic
-from modules.script_generator  import generate_script, estimate_duration
+from modules.script_generator  import generate_script, estimate_duration, pick_topic
 from modules.audio_generator   import generate_audio, get_audio_duration
 from modules.video_producer    import (
     fetch_pexels_videos, script_to_srt,
     render_shorts_video, create_thumbnail
 )
+from modules.youtube_uploader  import upload_video, check_credentials
 
 # -- LOGGING --
 Path(PATHS["logs"]).mkdir(parents=True, exist_ok=True)
@@ -58,9 +59,9 @@ def run_channel_pipeline(channel_key: str, channel_cfg: dict) -> dict | None:
     log.info(f"Kanal: {channel_name} ({channel_key})")
 
     try:
-        # ADIM 1: TREND
-        log.info("Adim 1/6: Trend arastiriliyor...")
-        topic = channel_cfg.pop("_custom_topic", None) or get_best_topic(channel_key, channel_cfg)
+        # ADIM 1: KONU SEÇİMİ
+        log.info("Adim 1/6: Konu seciliyor...")
+        topic = channel_cfg.pop("_custom_topic", None) or get_best_topic(channel_key, channel_cfg) or pick_topic(channel_cfg)
         log.info(f"  Konu: {topic}")
 
         # ADIM 2: SCRIPT
@@ -136,6 +137,27 @@ def run_channel_pipeline(channel_key: str, channel_cfg: dict) -> dict | None:
         log.info(f"[OK] {channel_name} pipeline tamamlandi!")
         log.info(f"   Video: {final_video_path}")
 
+        # ADIM 7: YOUTUBE UPLOAD
+        youtube_url = None
+        cred_ok, cred_err = check_credentials()
+        if cred_ok:
+            log.info("Adim 7/7: YouTube'a yukleniyor...")
+            try:
+                result = upload_video(
+                    channel_key=channel_key,
+                    video_path=final_video_path,
+                    title=script["title"],
+                    description=script["description"],
+                    tags=script.get("tags", []),
+                    thumbnail_path=thumbnail_path,
+                )
+                youtube_url = result["url"]
+                log.info(f"   YouTube: {youtube_url}")
+            except Exception as e:
+                log.error(f"   YouTube yukleme hatasi: {e}")
+        else:
+            log.warning(f"   YouTube yukleme atlandi: {cred_err}")
+
         return {
             "channel_key":    channel_key,
             "channel_name":   channel_name,
@@ -144,6 +166,7 @@ def run_channel_pipeline(channel_key: str, channel_cfg: dict) -> dict | None:
             "video_path":     final_video_path,
             "thumbnail_path": thumbnail_path,
             "audio_duration": audio_duration,
+            "youtube_url":    youtube_url,
         }
 
     except Exception as e:

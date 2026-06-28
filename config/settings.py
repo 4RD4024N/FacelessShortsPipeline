@@ -13,35 +13,18 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 ANTHROPIC_API_KEY = os.environ["ANTHROPIC_API_KEY"]
 PEXELS_API_KEY    = os.environ["PEXELS_API_KEY"]
 
-YOUTUBE_REDIRECT_URI = os.getenv("YOUTUBE_REDIRECT_URI", "http://localhost:8080")
+YOUTUBE_CLIENT_ID     = os.getenv("YOUTUBE_CLIENT_ID", "")
+YOUTUBE_CLIENT_SECRET = os.getenv("YOUTUBE_CLIENT_SECRET", "")
+YOUTUBE_REDIRECT_URI  = os.getenv("YOUTUBE_REDIRECT_URI", "http://localhost:8090")
+YOUTUBE_REFRESH_TOKEN = os.getenv("YOUTUBE_REFRESH_TOKEN", "")
 
-# Her kanal kendi client ID / secret / refresh token'ına sahip
-YOUTUBE_CREDENTIALS = {
-    "personal_finance": {
-        "client_id":     os.getenv("YOUTUBE_CLIENT_ID_PERSONAL_FINANCE", ""),
-        "client_secret": os.getenv("YOUTUBE_CLIENT_SECRET_PERSONAL_FINANCE", ""),
-        "refresh_token": os.getenv("YOUTUBE_REFRESH_TOKEN_PERSONAL_FINANCE", ""),
-    },
-    "legal_education": {
-        "client_id":     os.getenv("YOUTUBE_CLIENT_ID_LEGAL_EDUCATION", ""),
-        "client_secret": os.getenv("YOUTUBE_CLIENT_SECRET_LEGAL_EDUCATION", ""),
-        "refresh_token": os.getenv("YOUTUBE_REFRESH_TOKEN_LEGAL_EDUCATION", ""),
-    },
-    "ai_tools": {
-        "client_id":     os.getenv("YOUTUBE_CLIENT_ID_AI_TOOLS", ""),
-        "client_secret": os.getenv("YOUTUBE_CLIENT_SECRET_AI_TOOLS", ""),
-        "refresh_token": os.getenv("YOUTUBE_REFRESH_TOKEN_AI_TOOLS", ""),
-    },
-    "health_longevity": {
-        "client_id":     os.getenv("YOUTUBE_CLIENT_ID_HEALTH_LONGEVITY", ""),
-        "client_secret": os.getenv("YOUTUBE_CLIENT_SECRET_HEALTH_LONGEVITY", ""),
-        "refresh_token": os.getenv("YOUTUBE_REFRESH_TOKEN_HEALTH_LONGEVITY", ""),
-    },
-    "business": {
-        "client_id":     os.getenv("YOUTUBE_CLIENT_ID_BUSINESS", ""),
-        "client_secret": os.getenv("YOUTUBE_CLIENT_SECRET_BUSINESS", ""),
-        "refresh_token": os.getenv("YOUTUBE_REFRESH_TOKEN_BUSINESS", ""),
-    },
+# Her kanalın YouTube kanal ID'si (aynı hesap, farklı kanallar)
+YOUTUBE_CHANNEL_IDS = {
+    "science_culture":  os.getenv("YOUTUBE_CHANNEL_ID_SCIENCE_CULTURE", ""),
+    "legal_education":  os.getenv("YOUTUBE_CHANNEL_ID_LEGAL_EDUCATION", ""),
+    "psychology_mind":  os.getenv("YOUTUBE_CHANNEL_ID_PSYCHOLOGY_MIND", ""),
+    "health_longevity": os.getenv("YOUTUBE_CHANNEL_ID_HEALTH_LONGEVITY", ""),
+    "business":         os.getenv("YOUTUBE_CHANNEL_ID_BUSINESS", ""),
 }
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
@@ -49,18 +32,18 @@ TELEGRAM_CHAT_ID   = os.getenv("TELEGRAM_CHAT_ID", "")
 
 # ── 5 KANAL TANIMI ───────────────────────────────────────
 CHANNELS = {
-    "personal_finance": {
-        "name": "WealthShorts",
-        "niche": "personal finance and investing",
-        "keywords": ["budgeting tips", "investing basics", "credit card hacks",
-                     "saving money", "passive income", "stock market beginner"],
+    "science_culture": {
+        "name": "SciCultureShorts",
+        "niche": "science and culture",
+        "keywords": ["science facts", "history facts", "space discoveries",
+                     "ancient civilizations", "psychology facts", "mind blowing science"],
         "tts_voice": "en-US-GuyNeural",
         "tts_speed": "+15%",
-        "style_prompt": "financial advisor explaining clearly",
+        "style_prompt": "curious scientist sharing mind-blowing facts",
         "hook_style": "shocking statistic",
         "target_duration": 55,
         "youtube_channel_id": "UC_FILL_ME",
-        "oauth_token_file": "tokens/finance_token.json",
+        "oauth_token_file": "tokens/science_token.json",
     },
     "legal_education": {
         "name": "LawShorts",
@@ -75,27 +58,27 @@ CHANNELS = {
         "youtube_channel_id": "UC_FILL_ME",
         "oauth_token_file": "tokens/legal_token.json",
     },
-    "ai_tools": {
-        "name": "AIShorts",
-        "niche": "AI tools and productivity",
-        "keywords": ["best AI tools", "ChatGPT tips", "AI productivity hack",
-                     "automation tools", "free AI tools", "AI for work"],
+    "psychology_mind": {
+        "name": "MindShorts",
+        "niche": "psychology and mind",
+        "keywords": ["psychology facts", "human behavior", "mind tricks",
+                     "cognitive biases", "emotional intelligence", "subconscious mind"],
         "tts_voice": "en-US-BrianNeural",
-        "tts_speed": "+20%",
-        "style_prompt": "tech enthusiast showing cool tools",
-        "hook_style": "before after",
-        "target_duration": 50,
+        "tts_speed": "+15%",
+        "style_prompt": "psychologist explaining fascinating human behavior",
+        "hook_style": "surprising science",
+        "target_duration": 55,
         "youtube_channel_id": "UC_FILL_ME",
-        "oauth_token_file": "tokens/ai_token.json",
+        "oauth_token_file": "tokens/psychology_token.json",
     },
     "health_longevity": {
         "name": "HealthShorts",
-        "niche": "health and longevity science",
-        "keywords": ["longevity tips", "sleep optimization", "nutrition science",
-                     "anti aging foods", "exercise science", "gut health"],
+        "niche": "health and lifestyle",
+        "keywords": ["healthy habits", "lifestyle tips", "sleep optimization",
+                     "nutrition advice", "fitness motivation", "wellness routine"],
         "tts_voice": "en-US-JennyNeural",
         "tts_speed": "+10%",
-        "style_prompt": "health researcher sharing key findings",
+        "style_prompt": "health and lifestyle coach sharing practical tips",
         "hook_style": "surprising science",
         "target_duration": 55,
         "youtube_channel_id": "UC_FILL_ME",
